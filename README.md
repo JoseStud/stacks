@@ -127,3 +127,12 @@ Detailed architecture, per-stack configuration, environment variable mappings, a
 - [Application Workloads (Stacks)](https://github.com/JoseStud/GoodOldMeServer/blob/main/docs/stacks.md)
 - [Infisical Secrets Workflow](https://github.com/JoseStud/GoodOldMeServer/blob/main/docs/infisical-workflow.md)
 - [Deployment Runbook](https://github.com/JoseStud/GoodOldMeServer/blob/main/docs/deployment-runbook.md)
+
+### Verified deployment tags
+
+Every push to `main` validates all stacks, then publishes the lightweight tag
+`deploy-<full commit SHA>` with job-scoped write permission. Publication accepts
+an existing matching tag and refuses mismatches; it never moves tags. PR checks
+are read-only. The repository ruleset **Immutable deployment tags** must be active
+for `refs/tags/deploy-*`, restricting updates and deletion with no bypass actors.
+Portainer uses `refs/tags/deploy-<SHA>` so webhook updates retain the verified commit.

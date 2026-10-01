@@ -2,35 +2,17 @@ name: Stacks CI
 
 on:
   pull_request:
-    paths:
-      - "stacks.yaml"
-      - "**/docker-compose.yml"
-      - "**/.env.tmpl"
-      - "infisical-agent.yaml"
-      - "auth/config/**"
-      - "observability/config/**"
-      - ".github/scripts/validate_stacks_manifest.sh"
-      - ".github/workflows/stacks-ci.yml"
   push:
     branches:
       - main
-    paths:
-      - "stacks.yaml"
-      - "**/docker-compose.yml"
-      - "**/.env.tmpl"
-      - "infisical-agent.yaml"
-      - "auth/config/**"
-      - "observability/config/**"
-      - ".github/scripts/validate_stacks_manifest.sh"
-      - ".github/workflows/stacks-ci.yml"
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: stacks-ci-${{ github.ref_name || github.event.repository.default_branch || 'main' }}
-  cancel-in-progress: true
+  group: stacks-ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: false
 
 jobs:
   validate-stacks:
@@ -73,5 +55,23 @@ jobs:
             exit 1
           }
 
+      - name: Test deployment tag publication
+        run: .github/scripts/test_publish_deploy_tag.sh
+
       - name: Validate stack manifest and compose files
         run: .github/scripts/validate_stacks_manifest.sh
+
+  publish-deploy-tag:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: validate-stacks
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - name: Publish immutable deployment tag
+        env:
+          VALIDATED_SHA: ${{ github.sha }}
+        run: .github/scripts/publish_deploy_tag.sh "$VALIDATED_SHA"
