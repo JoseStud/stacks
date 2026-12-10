@@ -54,3 +54,8 @@ stacks:
     compose_path: cloud/docker-compose.yml
     portainer_managed: true
     depends_on: [gateway, auth]
+
+  congreso:
+    compose_path: congreso/docker-compose.yml
+    portainer_managed: true
+    depends_on: []
