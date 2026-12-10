@@ -1,0 +1,166 @@
+# Congreso Watch (gov-track) — system-of-record PostgreSQL
+#
+# Writers live outside the swarm: GitHub Actions cron jobs (discover/extract/summarize)
+# and the caption courier on anxirpi. Neither may reach a public port, so Postgres is
+# published only on the tailnet, by a Tailscale sidecar that joins as `congreso-db`
+# (tag:congreso-db) and forwards tcp/5432 to the postgres service. Nothing is
+# published on the nodes and there is no Traefik route; OCI's security list stays
+# 22/80/443 only.
+#
+# Schema is applied from the gov-track repo (scripts/migrate.sh with DATABASE_URL),
+# not by initdb, so this stack only creates the empty database and owner role.
+
+services:
+  postgres:
+    image: postgres:18.6-alpine
+    stop_grace_period: 2m
+    command:
+      - postgres
+      - -c
+      - shared_buffers=256MB
+      - -c
+      - effective_cache_size=768MB
+      - -c
+      - max_connections=40
+      - -c
+      - password_encryption=scram-sha-256
+    environment:
+      - PGDATA=/var/lib/postgresql/data
+      - POSTGRES_USER=congreso
+      - POSTGRES_PASSWORD=${CONGRESO_DB_PASS}
+      - POSTGRES_DB=congreso_watch
+      - TZ=${TZ}
+    volumes:
+      # Node-local block volume; GlusterFS adds fsync latency.
+      - congreso_db_data:/var/lib/postgresql/data
+    networks:
+      - congreso_internal
+    deploy:
+      placement:
+        constraints:
+          - node.labels.location == cloud
+          - node.hostname == app-worker-2
+      resources:
+        limits:
+          memory: 1G
+        reservations:
+          memory: 512M
+      restart_policy:
+        condition: any
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U congreso -d congreso_watch"]
+      start_period: 5m
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  # Tailnet-only entry point. Userspace networking, so no /dev/net/tun or NET_ADMIN,
+  # which Swarm services cannot be granted anyway. `tailscale serve` forwards raw TCP;
+  # TLS is not terminated here, clients use sslmode=disable over the WireGuard tunnel.
+  tailscale:
+    image: tailscale/tailscale:v1.84.0
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        printf '%s\n' '{"TCP":{"5432":{"TCPForward":"postgres:5432"}}}' > /var/lib/tailscale/serve.json
+        exec /usr/local/bin/containerboot
+    environment:
+      - TS_AUTHKEY=${CONGRESO_TS_AUTHKEY}
+      - TS_HOSTNAME=congreso-db
+      - TS_USERSPACE=true
+      - TS_STATE_DIR=/var/lib/tailscale
+      - TS_SERVE_CONFIG=/var/lib/tailscale/serve.json
+      - TS_EXTRA_ARGS=--advertise-tags=tag:congreso-db
+      - TS_ACCEPT_DNS=false
+    volumes:
+      # State must survive restarts or every redeploy registers a new device.
+      - congreso_ts_state:/var/lib/tailscale
+    networks:
+      - congreso_internal
+    deploy:
+      placement:
+        constraints:
+          - node.labels.location == cloud
+          - node.hostname == app-worker-2
+      resources:
+        limits:
+          memory: 128M
+      restart_policy:
+        condition: any
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # Nightly logical dump onto GlusterFS (replicated to both workers, and covered by the
+  # OCI Silver block-volume policy). Keeps 7 days. A dump is the restore path the
+  # backup strategy prefers over copying PGDATA.
+  backup:
+    image: postgres:18.6-alpine
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        set -u
+        mkdir -p /backups
+        while :; do
+          sleep 3600
+          [ "$$(date +%H)" = "04" ] || continue
+          f="/backups/congreso_watch_$$(date +%Y%m%d).dump"
+          if pg_dump -h postgres -U congreso -d congreso_watch -Fc -f "$$f.tmp"; then
+            mv "$$f.tmp" "$$f"
+            find /backups -name 'congreso_watch_*.dump' -mtime +7 -delete
+            echo "backup ok $$f"
+          else
+            rm -f "$$f.tmp"
+            echo "backup FAILED" >&2
+          fi
+        done
+    environment:
+      - PGPASSWORD=${CONGRESO_DB_PASS}
+      - TZ=${TZ}
+    volumes:
+      - /mnt/swarm-shared/congreso/backups:/backups
+    networks:
+      - congreso_internal
+    deploy:
+      placement:
+        constraints:
+          - node.labels.location == cloud
+          - node.hostname == app-worker-2
+      resources:
+        limits:
+          memory: 256M
+      restart_policy:
+        condition: any
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  congreso_internal:
+    driver: overlay
+    attachable: false
+
+volumes:
+  congreso_db_data:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/app_data/local/congreso/postgres
+  congreso_ts_state:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /mnt/app_data/local/congreso/tailscale

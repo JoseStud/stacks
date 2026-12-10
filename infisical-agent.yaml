@@ -118,6 +118,14 @@ templates:
     config:
       polling-interval: 60s
 
+  # Congreso Watch — PostgreSQL (tailnet-only)
+  # Host-rendered env file for break-glass direct deploys; the Portainer stack
+  # environment itself is managed via Terraform.
+  - source-path: "/opt/stacks/congreso/.env.tmpl"
+    destination-path: "/opt/stacks/congreso/.env"
+    config:
+      polling-interval: 60s
+
   # Cloud — FileBrowser
   # Host-rendered env file for break-glass direct deploys; the Portainer stack
   # environment itself is managed via Terraform.

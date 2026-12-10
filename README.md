@@ -19,7 +19,8 @@ stacks/
 │   └── ai-interface/            # Open WebUI + OpenClaw
 ├── home-dashboard/              # Tunet Home Assistant dashboard
 ├── uptime/                      # Uptime Kuma status monitoring
-└── cloud/                       # FileBrowser (GlusterFS file manager)
+├── cloud/                       # FileBrowser (GlusterFS file manager)
+└── congreso/                    # Congreso Watch PostgreSQL (tailnet-only) + nightly dump
 ```
 
 Each stack directory contains:
@@ -42,6 +43,7 @@ Stacks with bind-mounted configs (`auth`, `observability`) include a `config/` s
 | **home-dashboard** | tunet | Yes | gateway, auth | `/api/health` |
 | **uptime** | uptime-kuma | Yes | gateway, auth | -- |
 | **cloud** | filebrowser | Yes | gateway, auth | -- |
+| **congreso** | postgres, tailscale, backup | Yes | -- | -- |
 
 **Deployment order:** management (Ansible Phase 6) -> gateway -> auth -> all remaining stacks (no ordering among themselves).
 
